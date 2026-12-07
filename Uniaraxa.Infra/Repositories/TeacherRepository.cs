@@ -1,68 +1,101 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Uniaraxa.Domain.Entities;
 using Uniaraxa.Domain.Interfaces;
 
 namespace Uniaraxa.Infra.Repositories;
 
-// Armazenamento em memória: os dados são perdidos ao reiniciar a aplicação.
 public class TeacherRepository : ITeacherRepository
 {
-    private readonly Dictionary<int, Teacher> _teachers = new();
-    private readonly object _sync = new();
-    private int _nextId;
+    private const string Columns = "Id, [Name], Email, UrlLattes, DataAdmissao";
+    private readonly string _connectionString;
+
+    public TeacherRepository(string connectionString)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        _connectionString = connectionString;
+    }
 
     public Teacher AddTeacher(Teacher teacher)
     {
-        lock (_sync)
-        {
-            var saved = Copy(teacher);
-            saved.Id = ++_nextId;
-            _teachers.Add(saved.Id, saved);
-            return Copy(saved);
-        }
+        ArgumentNullException.ThrowIfNull(teacher);
+        using var connection = new SqlConnection(_connectionString);
+        using var command = new SqlCommand(
+            "INSERT INTO dbo.Teachers ([Name], Email, UrlLattes, DataAdmissao) OUTPUT INSERTED.Id VALUES (@Name, @Email, @UrlLattes, @DataAdmissao);",
+            connection);
+        AddTeacherParameters(command, teacher);
+        connection.Open();
+        teacher.Id = (int)command.ExecuteScalar()!;
+        return teacher;
     }
 
     public bool UpdateTeacher(Teacher teacher)
     {
-        lock (_sync)
-        {
-            if (!_teachers.ContainsKey(teacher.Id))
-                return false;
-
-            _teachers[teacher.Id] = Copy(teacher);
-            return true;
-        }
+        ArgumentNullException.ThrowIfNull(teacher);
+        using var connection = new SqlConnection(_connectionString);
+        using var command = new SqlCommand(
+            "UPDATE dbo.Teachers SET [Name] = @Name, Email = @Email, UrlLattes = @UrlLattes, DataAdmissao = @DataAdmissao WHERE Id = @Id;",
+            connection);
+        AddTeacherParameters(command, teacher);
+        command.Parameters.Add("@Id", SqlDbType.Int).Value = teacher.Id;
+        connection.Open();
+        return command.ExecuteNonQuery() > 0;
     }
 
     public IReadOnlyList<Teacher> GetAllTeachers()
     {
-        lock (_sync)
+        using var connection = new SqlConnection(_connectionString);
+        using var command = new SqlCommand($"SELECT {Columns} FROM dbo.Teachers ORDER BY Id;", connection);
+        connection.Open();
+        using var reader = command.ExecuteReader();
+        var teachers = new List<Teacher>();
+        while (reader.Read())
         {
-            return _teachers.Values.OrderBy(teacher => teacher.Id).Select(Copy).ToList();
+            teachers.Add(MapTeacher(reader));
         }
+        return teachers;
     }
 
     public Teacher? GetTeacherById(int id)
     {
-        lock (_sync)
-        {
-            return _teachers.TryGetValue(id, out var teacher) ? Copy(teacher) : null;
-        }
+        using var connection = new SqlConnection(_connectionString);
+        using var command = new SqlCommand($"SELECT {Columns} FROM dbo.Teachers WHERE Id = @Id;", connection);
+        command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+        connection.Open();
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? MapTeacher(reader) : null;
     }
 
     public bool DeleteTeacher(int id)
     {
-        lock (_sync)
-        {
-            return _teachers.Remove(id);
-        }
+        using var connection = new SqlConnection(_connectionString);
+        using var command = new SqlCommand("DELETE FROM dbo.Teachers WHERE Id = @Id;", connection);
+        command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+        connection.Open();
+        return command.ExecuteNonQuery() > 0;
     }
 
-    private static Teacher Copy(Teacher teacher) => new()
+    private static void AddTeacherParameters(SqlCommand command, Teacher teacher)
     {
-        Id = teacher.Id,
-        Name = teacher.Name,
-        Email = teacher.Email,
-        UrlLattes = teacher.UrlLattes,
-        DataAdmissao = teacher.DataAdmissao
+        ArgumentNullException.ThrowIfNull(teacher.Name);
+        ArgumentNullException.ThrowIfNull(teacher.Email);
+        ArgumentNullException.ThrowIfNull(teacher.UrlLattes);
+        if (teacher.Name.Length > 200 || teacher.Email.Length > 320 || teacher.UrlLattes.Length > 500)
+        {
+            throw new ArgumentException("Name deve ter até 200 caracteres, Email até 320 e UrlLattes até 500.", nameof(teacher));
+        }
+        command.Parameters.Add("@Name", SqlDbType.NVarChar, 200).Value = teacher.Name;
+        command.Parameters.Add("@Email", SqlDbType.NVarChar, 320).Value = teacher.Email;
+        command.Parameters.Add("@UrlLattes", SqlDbType.NVarChar, 500).Value = teacher.UrlLattes;
+        command.Parameters.Add("@DataAdmissao", SqlDbType.Date).Value = teacher.DataAdmissao.ToDateTime(TimeOnly.MinValue);
+    }
+
+    private static Teacher MapTeacher(SqlDataReader reader) => new()
+    {
+        Id = reader.GetInt32(0),
+        Name = reader.GetString(1),
+        Email = reader.GetString(2),
+        UrlLattes = reader.GetString(3),
+        DataAdmissao = DateOnly.FromDateTime(reader.GetDateTime(4))
     };
 }

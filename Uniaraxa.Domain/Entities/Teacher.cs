@@ -7,14 +7,14 @@ public class Teacher
 {
     public int Id { get; set; }
 
-    [Required]
+    [Required, StringLength(200)]
     public string Name { get; set; } = string.Empty;
 
-    [Required, EmailAddress]
+    [Required, EmailAddress, StringLength(320)]
     [JsonPropertyName("eMail")]
     public string Email { get; set; } = string.Empty;
 
-    [Required, Url]
+    [Required, Url, StringLength(500)]
     public string UrlLattes { get; set; } = string.Empty;
 
     public DateOnly DataAdmissao { get; set; }

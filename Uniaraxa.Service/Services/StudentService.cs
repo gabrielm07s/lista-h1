@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using Uniaraxa.Domain.Entities;
@@ -29,7 +29,7 @@ namespace Uniaraxa.Service.Services
             return _studentRepository.GetAllStudents();        
         }
 
-        public Student GetStudentById(int id)
+        public Student? GetStudentById(int id)
         {
             return _studentRepository.GetStudentById(id);
         }

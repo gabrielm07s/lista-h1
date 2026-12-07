@@ -11,6 +11,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      SA_PASSWORD: Uniaraxa_CI_123!
+      ConnectionStrings__DefaultConnection: Server=localhost;Database=Uniaraxa;User Id=sa;Password=Uniaraxa_CI_123!;Encrypt=True;TrustServerCertificate=True
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v6
@@ -18,4 +21,11 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore Uniaraxa.slnx
       - run: dotnet build Uniaraxa.slnx --no-restore
+      - name: Subir SQL Server e criar tabelas
+        run: |
+          docker run -d --name mssql -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$SA_PASSWORD" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          sqlcmd() { docker exec -i mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C -b "$@"; }
+          for attempt in {1..30}; do sqlcmd -Q "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+          sqlcmd -Q "IF DB_ID('Uniaraxa') IS NULL CREATE DATABASE Uniaraxa;"
+          for script in Uniaraxa.Infra/Scripts/*.sql; do sqlcmd -d Uniaraxa < "$script"; done
       - run: bash scripts/smoke-test.sh
